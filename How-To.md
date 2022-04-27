@@ -4,6 +4,8 @@ This section describes some advanced zdb usages.
 
 ## Read the process model from a create deployment command
 
+Generally, you can [inspect deployed processes](https://github.com/Zelldon/zdb#inspect-processes), but when a Deployment was rejected the process will not be available in the state. If you want to find it, you'll need to read it from the rejected create deployment command.
+
 ```sh
 zdb log print -p=/tmp/data/raft-partition/partitions/1/ \
   | jq '. | select(.valueType == "DEPLOYMENT") | select(.intent == "CREATE") | .value.resources[].resource' \
