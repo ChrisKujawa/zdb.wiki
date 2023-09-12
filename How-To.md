@@ -4,7 +4,7 @@ This section describes some advanced zdb usages.
 
 ## Find the highest process model version
 
-```
+```sh
 zdb process list -p snapshot/ > processes.json # get all process model meta data
 cat processes.json | jq '.[] | select( .bpmnProcessId == "PROCESS_ID" ).version' | sort -n | tail -1 # sort and tail to find the highest version
 ```
