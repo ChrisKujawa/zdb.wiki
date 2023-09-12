@@ -2,6 +2,14 @@
 
 This section describes some advanced zdb usages.
 
+## Find the highest process model version
+
+```
+zdb process list -p snapshot/ > processes.json # get all process model meta data
+cat processes.json | jq '.[] | select( .bpmnProcessId == "PROCESS_ID" ).version' | sort -n | tail -1 # sort and tail to find the highest version
+```
+
+
 ## Read the process model from a create deployment command
 
 Generally, you can [inspect deployed processes](https://github.com/Zelldon/zdb#inspect-processes), but when a Deployment was rejected the process will not be available in the state. If you want to find it, you'll need to read it from the rejected create deployment command.
