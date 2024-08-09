@@ -31,3 +31,87 @@ zdb log print -p=/tmp/data/raft-partition/partitions/1/ \
 5. copy to clipboard: `pbcopy`
 
 If your resource is a BPMN model, you'll now have an XML representation of it. You can paste this into the XML tab of a new BPMN diagram in Camunda Modeler.
+
+## Extract specific process instance variables
+
+Variables are stored in the `VARIABLES` column family. This column family is structured as follows:
+
+```
+# <key> -> {value}
+<scopeKey:variableName> -> {key, value}
+- scopeKey (long): key referencing the element instance where the variable exists
+- variableName (string): user-provided variable name
+- key (long): unique key for the variable
+- value (string): base64 encoded msg-pack value
+```
+
+With that information, we can figure out how to read data from this column family:
+
+```sh
+zdb state list -p=raft-partition/partitions/1/runtime -cf=VARIABLES -kf='ls' > variables.json
+```
+
+Let's unpack that for a moment:
+
+* `-p=raft-partition/partitions/1/runtime`: we tell zdb which data to read, in this case the runtime data of partition `1`. You can also read data from a different partition or from a specific snapshot of the same partition.
+* `-cf=VARIABLES`: this tells zdb to read/output the data from the `VARIABLES` column family.
+* `-kf='ls'`: this tells zdb the format of the keys, in our case it's a long `scopeKey` followed by a string `variableName`.
+* `> variables.json`: zdb's output is `json` formatted by default, as it may take time for zdb to read through all data, let's store it in a local file. This allows us to pass it through `jq` fast and often while we figure out the right filtering/transformations.
+
+### Filtering the variables
+
+Now we can start filtering the variables data to find those variables we're interested in using [`jq`](https://github.com/jqlang/jq):
+
+```sh
+jq '[.data[] | select(.key | test("[0-9]+:parcelId"))]' variables.json > parcelIdVars.json
+```
+
+This filters the `variables.json` file's `data` property for objects whose `key` matches the regex `[0-9]+:parcelId`. In other words, we're left with all variables named `parcelId`. The output is wrapped in an array `[..]` to ensure the resulting data is a json array that we can easily transform further. Of course, we store the data directly in a file for easy access `parcelIdVars.json`.
+
+### Scope key and parcel id
+
+Next we can extract the scope key for each variable. The scope key refers to the element instance where the variable exists. For global variables the scope key would reference the process instance directly, but as we're dealing with local variables it's referencing an element instance inside the process instance.
+
+In the end, we want the `processInstanceKey` and the value of the `parcelId` variable. As an in between step, we can transform the data into objects that contain the `scopeKey` and the variable's `value` only. 
+
+```sh
+jq '[.[] | { "scopeKey": (.key | capture("(?<scope>[0-9]+):parcelId").scope), "parcelId": .value.value }]' \
+   parcelIdVars.json > parcelIdsWithScopeKey.json
+```
+
+* `[..]`: we wrap the resulting objects in an array again
+* `.[] | { .. }`: this part constructs a new json object for each entry in the array
+* `(.key | capture("(?<scope>[0-9]+):parcelId").scope)`: uses a regex with a named capture group `scope` that we can use to access the `scopeKey` from the structured `key`
+* `"parcelId": .value.value`: move the variable's `value` to `parcelId`
+
+This results in the following data (example):
+
+```json
+[
+  {
+    "scopeKey": "2251800441788927",
+    "parcelId": "<REDACTED>"
+  },
+  #...
+]
+```
+
+### Decoding the parcel id
+
+Variable values are msg-pack values encoded using base64. You can use `jq` to decode the base64 encoding directly. However, as some characters may not be available (specific to msg-pack encoding), it may be better to pass along the base64 encoded variables when using them in text. If you do need to decode the variable values, here's how you can decode base64 variable values using `jq`:
+
+```sh
+jq '[.[] | .parcelId |= @base64d]' parcelIdsWithScopeKey.json > parcelIdsDecodedWithScopeKey.json
+```
+
+### Finding the process instance key
+
+You can find the process instance key of any element instance through `zdb` and `jq`:
+
+```sh
+zdb instance entity 2251800441788927 -p=raft-partition/partitions/1/runtime \
+  | jq '.elementRecord.processInstanceRecord.processInstanceKey'
+2251800441788927
+```
+
+We might be able to use this programmatically, to transform all found variables. However, I've not been able to figure out how to do this easily. At the time of writing, `jq` does not ([yet](https://github.com/jqlang/jq/issues/147)) support calling shell commands directly from `jq`. There are some ideas outlined here: https://stackoverflow.com/q/43192556/3442860.
