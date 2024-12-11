@@ -39,6 +39,29 @@ Example output:
 {"processInstanceKey":4503599628409655,"processDefinitionKey":2251799813685662}
 ```
 
+## Find all active incidents
+
+Each incident has an entry in the `INCIDENTS` column family.
+
+```sh
+ZEEBE_RUNTIME_DIRECTORY=raft-partition/partitions/1/runtime
+zdb state list -p "$ZEEBE_RUNTIME_DIRECTORY" -cf INCIDENTS > incidents.json
+```
+
+Using `jq`, we can extract the `incidentKey` and the `processInstanceKey` that it was raised in:
+
+```sh
+jq '.data[] | { "incidentKey": (.key)|tonumber, "processInstanceKey": .value.incidentRecord.processInstanceKey }' \
+  --compact-output
+```
+
+Example output:
+```json
+{"incidentKey":4503599926214237,"processInstanceKey":4503599926213857}
+{"incidentKey":4503599926214256,"processInstanceKey":4503599926213857}
+{"incidentKey":4503599926219685,"processInstanceKey":4503599925444404}
+```
+
 ## Find the highest process model version
 
 ```sh
