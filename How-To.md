@@ -175,3 +175,26 @@ zdb instance entity 2251800441788927 -p=raft-partition/partitions/1/runtime \
 ```
 
 We might be able to use this programmatically, to transform all found variables. However, I've not been able to figure out how to do this easily. At the time of writing, `jq` does not ([yet](https://github.com/jqlang/jq/issues/147)) support calling shell commands directly from `jq`. There are some ideas outlined here: https://stackoverflow.com/q/43192556/3442860.
+
+
+## Find the timestamp of the last change
+
+Sometimes, we want to know what moment in time is reflected by our data folder.
+While a snapshot is made at a certain position, we cannot easily tell this about the runtime state.
+However, we can use the log to determine when the last change happened because each record has a `timestamp`.
+
+We don't want to inspect the last record perse, as this could be a `COMMAND` appended after any changes happened.
+It's much more accurate to inspect the `EVENT` and `COMMAND_REJECTION` records for their timestamp.
+
+The following looks for the last `EVENT` or `COMMAND_REJECTION` in the most recent `1000` (set by `RECORD_LIMIT`) records,
+and prints its `timestamp`.
+
+```sh
+RECORD_LIMIT=1000
+ZEEBE_LOG_DIRECTORY=raft-partition/partitions/1
+HIGHEST_RECORD_POSITION=$(zdb log status -p "$ZEEBE_LOG_DIRECTORY" | jq '.highestRecordPosition')
+FROM_POSITION="$((HIGHEST_RECORD_POSITION-RECORD_LIMIT))"
+zdb log print -p "$ZEEBE_LOG_DIRECTORY" --fromPosition="$FROM_POSITION" \
+  | jq '.[].entries[] | select(.recordType == "EVENT" or .recordType == "COMMAND_REJECTION") | .timestamp' \
+  | tail -n 1
+```
