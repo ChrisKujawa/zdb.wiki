@@ -2,6 +2,43 @@
 
 This section describes some advanced zdb usages.
 
+## Find all active process instances
+
+Each process instance has an entry in the `PROCESS_INSTANCE_KEY_BY_DEFINITION_KEY` column family.
+It contains a composed key where the first part is the `processDefinitionKey`
+and the second part is the `processInstanceKey`.
+
+```sh
+ZEEBE_RUNTIME_DIRECTORY=raft-partition/partitions/1/runtime
+zdb state list -p "$ZEEBE_RUNTIME_DIRECTORY" \
+    -cf PROCESS_INSTANCE_KEY_BY_DEFINITION_KEY \
+  > processInstancesPerDefinition.json
+```
+
+Now we can use `jq` to extract the `processInstanceKey` using `capture()`.
+This allows us to use a regular expression with capture groups to extract part of the value.
+
+```sh
+jq '.data[].key | capture("\\d+:(?<key>\\d+)") | (.key)|tonumber' processInstancesPerDefinition.json
+```
+
+Note that we pass the captured `key` through `tonumber`, otherwise the output is a string.
+
+### Also output the corresponding process definition key
+
+You could also capture both the `processDefinitionKey` and `processInstanceKey`:
+
+```sh
+jq '.data[].key | capture("(?<def>\\d+):(?<pi>\\d+)") | { "processInstanceKey": (.pi)|tonumber,  "processDefinitionKey": (.def)|tonumber }'\
+  processInstancesPerDefinition.json --compact-output
+```
+
+Example output:
+```json
+{"processInstanceKey":4503599628409648,"processDefinitionKey":2251799813685662}
+{"processInstanceKey":4503599628409655,"processDefinitionKey":2251799813685662}
+```
+
 ## Find the highest process model version
 
 ```sh
